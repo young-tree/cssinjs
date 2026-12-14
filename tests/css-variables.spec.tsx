@@ -632,7 +632,7 @@ describe('CSS Variables', () => {
           scopeType: 'descendant',
         },
         cssVarKey ? getComponentToken : () => ({}),
-      );
+      ) as [{ boxColor?: string }, string, string, string];
 
       useStyleRegister(
         {
@@ -694,6 +694,80 @@ describe('CSS Variables', () => {
     // Should generate: .apple .box { ... } instead of .apple.box
     expect(cssVarStyle?.textContent).toMatch(/\.apple \.box\{/);
     expect(cssVarStyle?.textContent).not.toMatch(/\.apple\.box\{/);
+  });
+
+  it('keep the hash class on the scope node in descendant mode', () => {
+    const cache = createCache();
+    const BoxWithHashedDescendantScope = (props: { className?: string }) => {
+      const [token, hashId, cssVarKey, realToken] = useToken();
+
+      const getComponentToken = () => ({ boxColor: '#5c21ff' });
+
+      const [cssVarToken] = useCSSVarRegister(
+        {
+          path: ['Box'],
+          key: cssVarKey,
+          token: realToken,
+          prefix: 'rc-box',
+          scope: 'box',
+          scopeType: 'descendant',
+          hashId: 'hash',
+        },
+        cssVarKey ? getComponentToken : () => ({}),
+      ) as [{ boxColor?: string }, string, string, string];
+
+      useStyleRegister(
+        {
+          theme,
+          token,
+          hashId,
+          path: ['BoxHashedDescendantScope'],
+        },
+        () => {
+          const mergedToken = {
+            ...token,
+            ...cssVarToken,
+            boxColor: cssVarToken?.boxColor || '#5c21ff',
+          } as DerivativeToken & { boxColor: string };
+
+          return {
+            '.box': {
+              lineHeight: mergedToken.lineHeight,
+              color: mergedToken.boxColor,
+            },
+          };
+        },
+      );
+
+      return <div className={clsx(hashId, 'box', props.className)} />;
+    };
+
+    render(
+      <StyleProvider cache={cache}>
+        <DesignTokenProvider
+          theme={{
+            cssVar: {
+              key: 'apple',
+            },
+          }}
+        >
+          {/* Host only carries the cssVar key class; the hash lives on the component node */}
+          <div className="apple">
+            <BoxWithHashedDescendantScope className="target" />
+          </div>
+        </DesignTokenProvider>
+      </StyleProvider>,
+    );
+
+    const styles = Array.from(document.head.querySelectorAll('style'));
+    const cssVarStyle = styles.find((style) =>
+      style.textContent?.includes('--rc-box-box-color'),
+    );
+    expect(cssVarStyle).toBeDefined();
+    // The hash must be composed onto the scoped node so the host only
+    // needs the key class.
+    expect(cssVarStyle?.textContent).toMatch(/\.apple :where\(\.hash\)\.box\{/);
+    expect(cssVarStyle?.textContent).not.toMatch(/:where\(\.hash\)\.apple/);
   });
 
   it('should filter empty scopes', () => {
